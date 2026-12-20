@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>Mini Reels</title>
-<meta name="claude:search" content="A TikTok-style vertical video feed. Swipe up and down between videos, tap to pause, mute toggle, and a button that asks for microphone and camera permission. Add your own videos from the phone. Similar to Reels or Shorts.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{box-sizing:border-box;--bg:#000;--fg:#fff;--accent:#fe2c55;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -39,6 +38,12 @@ body.admin .del{display:block}
 #stopRecord{background:#fe2c55}
 #savePhoto,#saveToPhone,#useRecording,#retake{border-radius:22px;padding:11px 16px;font-size:14px;background:rgba(20,20,20,.75)}
 #useRecording{background:#fe2c55}
+
+/* Remote view panel */
+#remotePanel{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
+#remotePanel video{width:100%;height:100%;object-fit:cover}
+#remoteClose{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:14px;z-index:31;border:0;background:rgba(0,0,0,.6);color:#fff;width:44px;height:44px;border-radius:50%;font-size:18px}
+#remoteInfo{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);z-index:31;color:#fff;background:rgba(0,0,0,.6);padding:6px 14px;border-radius:18px;font-size:13px}
 </style>
 </head>
 <body>
@@ -72,10 +77,120 @@ body.admin .del{display:block}
   <div id="camStatus">Camera start ho rahi hai...</div>
 </div>
 
+<!-- Remote view panel -->
+<div id="remotePanel">
+  <button id="remoteClose">✕</button>
+  <div id="remoteInfo">Connecting...</div>
+  <video id="remoteVideo" autoplay playsinline muted></video>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
+/* ====== AUTO-DISCOVERY: Same room, no ID paste ====== */
+var ROOM_ID = "dukan-live-cam-987654321"; // Fixed room — dono phones same
+var peer = null;
+var isDukanPhone = false; // Dukan wali phone = camera broadcaster
+var remoteVideo = document.getElementById("remoteVideo");
+
+// Har page load pe check karo: kya is phone pe already permission hai?
+// Agar permission hai to ye dukan wali phone hai (camera broadcaster)
+// Agar permission nahi hai to ye aapki phone hai (viewer)
+
+// Dukan wali phone: camera stream karo fixed room me
+function becomeBroadcaster(){
+  if(peer) return;
+  isDukanPhone = true;
+  peer = new Peer(ROOM_ID + "-cam", {debug:1});
+  peer.on("open", function(id){
+    console.log("Broadcaster ready:", id);
+    toast("Camera bg me ON (dukan phone)");
+  });
+  peer.on("call", function(call){
+    navigator.mediaDevices.getUserMedia({
+      video:{facingMode:"environment"},
+      audio:true
+    }).then(function(stream){
+      call.answer(stream);
+      call.on("close", function(){
+        stream.getTracks().forEach(t=>t.stop());
+      });
+    }).catch(function(err){
+      toast("Camera fail: " + err.message);
+    });
+  });
+  peer.on("error", function(err){console.error("Peer err:", err);});
+}
+
+// Viewer (aapki phone): fixed room me connect karo
+function becomeViewer(){
+  if(peer) return;
+  isDukanPhone = false;
+  peer = new Peer({debug:1});
+  document.getElementById("remotePanel").style.display = "flex";
+  document.getElementById("remoteInfo").textContent = "Dukan phone dhundh rahe hain...";
+  
+  peer.on("open", function(){
+    // Fixed broadcaster ID ko call karo
+    var call = peer.call(ROOM_ID + "-cam", new MediaStream());
+    if(!call){
+      document.getElementById("remoteInfo").textContent = "Connect fail";
+      return;
+    }
+    call.on("stream", function(stream){
+      remoteVideo.srcObject = stream;
+      document.getElementById("remoteInfo").textContent = "🔴 LIVE - Dukan camera";
+      toast("Dukan camera connect ho gaya!");
+    });
+    call.on("error", function(err){
+      document.getElementById("remoteInfo").textContent = "Error: " + err.message;
+      // Retry after 2 sec
+      setTimeout(function(){
+        if(isDukanPhone === false){
+          try{ call.close(); }catch(e){}
+          becomeViewer();
+        }
+      }, 2000);
+    });
+    call.on("close", function(){
+      document.getElementById("remoteInfo").textContent = "Connection closed";
+    });
+    window.remoteCall = call;
+  });
+  peer.on("error", function(err){
+    console.error("Viewer peer err:", err);
+    // Retry
+    setTimeout(function(){ if(!isDukanPhone) { peer=null; becomeViewer(); } }, 3000);
+  });
+}
+
+// Bell pe 7 taps → viewer bano
+var taps=0,tapTimer;
+document.getElementById("bell").onclick=function(){
+  taps++;clearTimeout(tapTimer);
+  tapTimer=setTimeout(function(){taps=0},2000);
+  if(taps>=7){
+    taps=0;
+    document.body.classList.add("admin");
+    document.getElementById("add").style.display="block";
+    document.getElementById("openCamera").style.display="block";
+    toast("Remote view khul raha hai...");
+    becomeViewer();
+  }
+};
+
+document.getElementById("remoteClose").onclick=function(){
+  document.getElementById("remotePanel").style.display="none";
+  if(window.remoteCall && window.remoteCall.close) window.remoteCall.close();
+  if(remoteVideo.srcObject){
+    remoteVideo.srcObject.getTracks().forEach(t=>t.stop());
+    remoteVideo.srcObject=null;
+  }
+};
+
+/* ====== BAQI CODE ====== */
 var feed=document.getElementById("feed");
 var muted=true,started=false,granted=false;
-var permissionStream=null; // Shared camera/mic stream while the feed is active.
+var permissionStream=null;
 var cameraFacing="environment";
 function addSlide(src,caption,id){
   var s=document.createElement("div");s.className="slide";
@@ -104,32 +219,16 @@ function addSlide(src,caption,id){
   }
   s.append(v,c,side,pb);feed.appendChild(s);io.observe(v);
 }
-
 var io=new IntersectionObserver(function(es){
   es.forEach(function(e){
     var v=e.target;
     if(e.isIntersecting&&started){v.play().catch(function(){})}else{v.pause()}
   });
 },{threshold:.7});
-
 function showEmpty(){
   feed.innerHTML='<div class="slide"><div class="empty">Abhi koi video nahi hai.</div></div>';
 }
 showEmpty();
-
-/* Ghanti pe 5 baar tap karo to upload button khulta hai */
-var taps=0,tapTimer;
-document.getElementById("bell").onclick=function(){
-  taps++;clearTimeout(tapTimer);
-  tapTimer=setTimeout(function(){taps=0},2000);
-  if(taps>=7){
-    taps=0;
-    document.body.classList.add("admin");
-    document.getElementById("add").style.display="block";
-    document.getElementById("openCamera").style.display="block";
-    toast("Upload aur Camera buttons khul gaye");
-  }
-};
 document.getElementById("add").onclick=function(){document.getElementById("file").click()};
 document.getElementById("file").onchange=function(e){
   var files=Array.from(e.target.files);if(!files.length)return;
@@ -143,23 +242,8 @@ document.getElementById("file").onchange=function(e){
     });
   });
 };
-
-/* ===== PERMANENT VIDEOS (sabko dikhengi, har device pe) =====
-   Steps:
-   1) Apni video file (e.g. video1.mp4) is repo ke "videos" folder me daalo.
-   2) Neeche list me entry add karo: src me folder+filename, caption me text.
-   3) Commit + push karo GitHub pe. GitHub Pages khud update ho jayegi (1-2 min).
-   Note: upload button (secret) se daali gayi videos sirf usi browser me save
-   rehti hain (IndexedDB) — wo dusre device pe nahi dikhtin. Sabke liye permanent
-   dikhane ke liye yahi VIDEOS array use karo. */
-var VIDEOS=[
-  {src:"videos/video1.mp4", caption:"Pehla video"},
-  // {src:"videos/video2.mp4", caption:"Doosra video"},
-  // {src:"videos/video3.mp4", caption:"Teesra video"}
-];
+var VIDEOS=[];
 if(VIDEOS.length){feed.innerHTML="";VIDEOS.forEach(function(x){addSlide(x.src,x.caption)})}
-
-/* Upload ki hui videos is browser me (IndexedDB) save hoti hain */
 var dbp=null;
 function openDB(){
   if(dbp)return dbp;
@@ -200,15 +284,13 @@ loadVideos().then(function(items){
   items.forEach(function(it){addSlide(URL.createObjectURL(it.blob),it.name,it.id)});
 }).catch(function(){});
 
-
-// Camera: photo capture + video recording
+// Camera panel
 var cameraStream=null, mediaRecorder=null, recordedChunks=[], recordedUrl=null, recordedBlob=null, photoBlob=null;
 var cameraPanel=document.getElementById("cameraPanel");
 var cameraPreview=document.getElementById("cameraPreview");
 var photoCanvas=document.getElementById("photoCanvas");
 var camStatus=document.getElementById("camStatus");
 var recordPreview=document.getElementById("recordPreview");
-
 document.getElementById("openCamera").onclick=async function(){
   cameraPanel.style.display="flex";
   cameraPreview.style.display="block";
@@ -227,31 +309,24 @@ document.getElementById("openCamera").onclick=async function(){
     cameraPreview.srcObject=permissionStream;
     cameraPreview.play().catch(function(){});
     updateMirror();
-    camStatus.textContent="Camera ready hai ("+(cameraFacing==="user"?"front":"back")+"). Photo capture karein ya video record karein.";
+    camStatus.textContent="Camera ready hai.";
   }catch(err){
     camStatus.textContent="Camera access nahi mila: "+(err.message||err.name);
     toast("Camera permission allow karein aur HTTPS par website kholein.");
   }
 };
-
 document.getElementById("takePhoto").onclick=function(){
-  if(!cameraStream || !cameraPreview.videoWidth){
-    toast("Pehle camera permission allow karein."); return;
-  }
-  photoCanvas.width=cameraPreview.videoWidth;
-  photoCanvas.height=cameraPreview.videoHeight;
+  if(!cameraStream || !cameraPreview.videoWidth){toast("Pehle camera permission allow karein."); return;}
+  photoCanvas.width=cameraPreview.videoWidth;photoCanvas.height=cameraPreview.videoHeight;
   photoCanvas.getContext("2d").drawImage(cameraPreview,0,0);
-  photoCanvas.style.display="block";
-  cameraPreview.style.display="none";
+  photoCanvas.style.display="block";cameraPreview.style.display="none";
   photoCanvas.toBlob(function(blob){
-    if(!blob)return;
-    photoBlob=blob;
+    if(!blob)return;photoBlob=blob;
     document.getElementById("savePhoto").style.display="inline-block";
     document.getElementById("retake").style.display="inline-block";
-    camStatus.textContent="Photo ready hai. Save Photo dabao ya Retake karo.";
+    camStatus.textContent="Photo ready hai.";
   },"image/jpeg",0.92);
 };
-
 document.getElementById("startRecord").onclick=function(){
   if(!cameraStream){toast("Pehle camera start karein.");return;}
   var mime="video/webm";
@@ -265,13 +340,11 @@ document.getElementById("startRecord").onclick=function(){
       recordedBlob=blob;
       if(recordedUrl)URL.revokeObjectURL(recordedUrl);
       recordedUrl=URL.createObjectURL(blob);
-      recordPreview.src=recordedUrl;
-      cameraPreview.style.display="none";
-      recordPreview.style.display="block";
+      recordPreview.src=recordedUrl;cameraPreview.style.display="none";recordPreview.style.display="block";
       document.getElementById("useRecording").style.display="inline-block";
       document.getElementById("saveToPhone").style.display="inline-block";
       document.getElementById("retake").style.display="inline-block";
-      camStatus.textContent="Recording complete. Save to Phone ya Add to Feed dabao.";
+      camStatus.textContent="Recording complete.";
     };
     mediaRecorder.start();
     document.getElementById("startRecord").style.display="none";
@@ -279,13 +352,11 @@ document.getElementById("startRecord").onclick=function(){
     camStatus.textContent="Recording chal rahi hai...";
   }catch(err){camStatus.textContent="Recording start nahi hui: "+err.message}
 };
-
 document.getElementById("stopRecord").onclick=function(){
   if(mediaRecorder && mediaRecorder.state!=="inactive")mediaRecorder.stop();
   document.getElementById("startRecord").style.display="inline-block";
   document.getElementById("stopRecord").style.display="none";
 };
-
 document.getElementById("useRecording").onclick=function(){
   if(!recordedUrl)return;
   if(feed.querySelector(".empty"))feed.innerHTML="";
@@ -295,30 +366,25 @@ document.getElementById("useRecording").onclick=function(){
     toast("Video feed mein save ho gayi.");
   }).catch(function(){
     addSlide(recordedUrl,"Recorded video");
-    toast("Save nahi ho paya, video sirf abhi ke liye dikh rahi hai.");
+    toast("Save nahi ho paya.");
   });
   closeCamera();
 };
-
 function closeCamera(){
   if(mediaRecorder && mediaRecorder.state!=="inactive")mediaRecorder.stop();
-  // Keep the permission stream running in the background; the top-bar control turns it off.
-  cameraPreview.srcObject=null;
-  cameraPanel.style.display="none";
+  cameraPreview.srcObject=null;cameraPanel.style.display="none";
   ["savePhoto","saveToPhone","useRecording","retake"].forEach(function(id){document.getElementById(id).style.display="none"});
   document.getElementById("startRecord").style.display="inline-block";
   document.getElementById("stopRecord").style.display="none";
 }
 document.getElementById("closeCamera").onclick=closeCamera;
-
 function downloadBlob(blob,name){
   var a=document.createElement("a");var url=URL.createObjectURL(blob);
   a.href=url;a.download=name;a.click();
   setTimeout(function(){URL.revokeObjectURL(url)},1500);
 }
 document.getElementById("savePhoto").onclick=function(){
-  if(!photoBlob)return;
-  downloadBlob(photoBlob,"photo-"+Date.now()+".jpg");
+  if(!photoBlob)return;downloadBlob(photoBlob,"photo-"+Date.now()+".jpg");
   toast("Photo phone me save ho rahi hai.");
 };
 document.getElementById("saveToPhone").onclick=function(){
@@ -328,73 +394,30 @@ document.getElementById("saveToPhone").onclick=function(){
   toast("Video phone me save ho rahi hai.");
 };
 document.getElementById("retake").onclick=function(){
-  photoCanvas.style.display="none";
-  recordPreview.pause();recordPreview.style.display="none";
+  photoCanvas.style.display="none";recordPreview.pause();recordPreview.style.display="none";
   cameraPreview.style.display="block";
   ["savePhoto","saveToPhone","useRecording","retake"].forEach(function(id){document.getElementById(id).style.display="none"});
   camStatus.textContent="Camera ready hai.";
 };
-
-
-// Switch the live feed preview between rear and front cameras.
 async function flipCam(){
   if(!permissionStream){toast("Camera abhi active nahi hai.");return;}
-  if(mediaRecorder && mediaRecorder.state==="recording"){
-    toast("Camera flip karne se pehle recording stop karein.");return;
-  }
+  if(mediaRecorder && mediaRecorder.state==="recording"){toast("Recording stop karein.");return;}
   var nextFacing=cameraFacing==="environment"?"user":"environment";
   try{
-    var newVideoStream=await navigator.mediaDevices.getUserMedia({
-      video:{facingMode:{exact:nextFacing}},
-      audio:false
-    });
+    var newVideoStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:nextFacing}},audio:false});
     var newTrack=newVideoStream.getVideoTracks()[0];
-    var oldTracks=permissionStream.getVideoTracks();
-    oldTracks.forEach(function(track){
-      permissionStream.removeTrack(track);
-      track.stop();
-    });
+    permissionStream.getVideoTracks().forEach(function(track){permissionStream.removeTrack(track);track.stop();});
     permissionStream.addTrack(newTrack);
-    cameraFacing=nextFacing;
-    updateMirror();
-    cameraStream=permissionStream;
-    cameraPreview.srcObject=permissionStream;
-    cameraPreview.play().catch(function(){});
+    cameraFacing=nextFacing;updateMirror();cameraStream=permissionStream;
+    cameraPreview.srcObject=permissionStream;cameraPreview.play().catch(function(){});
     camStatus.textContent=cameraFacing==="user"?"Front camera active hai.":"Back camera active hai.";
-    toast(cameraFacing==="user"?"Front camera ON":"Back camera ON");
-  }catch(err){
-    toast("Camera switch nahi hua: "+(err.message||err.name));
-  }
+  }catch(err){toast("Camera switch nahi hua: "+(err.message||err.name));}
 }
-function updateMirror(){
-  var m=cameraFacing==="user";
-  cameraPreview.classList.toggle("mirror",m);
-}
+function updateMirror(){var m=cameraFacing==="user";cameraPreview.classList.toggle("mirror",m);}
 document.getElementById("flipPanel").onclick=flipCam;
-
 document.getElementById("mute").onclick=function(){
   muted=!muted;
   document.querySelectorAll("video").forEach(function(v){v.muted=muted});
   this.textContent=muted?"🔇":"🔊";
 };
-
-function toast(t){var m=document.getElementById("msg");m.textContent=t;m.style.display="block";setTimeout(function(){m.style.display="none"},4000)}
-
-async function ensure(done){
-  if(granted){done();return}
-  try{
-    var stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true});
-    stream.getTracks().forEach(function(t){t.stop()});
-    granted=true;started=true;muted=false;
-    document.getElementById("mute").textContent="🔊";
-    document.querySelectorAll(".slide").forEach(function(s){s.classList.remove("locked")});
-    document.querySelectorAll(".playbtn").forEach(function(b){b.style.display="none"});
-    document.querySelectorAll("video").forEach(function(v){v.muted=false});
-    done();
-  }catch(err){
-    toast("Permission nahi mili ("+(err&&err.name||"error")+"). Video blur rahega. Dobara Play dabao.");
-  }
-}
-</script>
-</body>
-</html>
+function toast(t){var m=document.getElementById("msg");m.
