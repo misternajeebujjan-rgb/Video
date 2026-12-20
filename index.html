@@ -39,21 +39,6 @@ body.admin .del{display:block}
 #stopRecord{background:#fe2c55}
 #savePhoto,#saveToPhone,#useRecording,#retake{border-radius:22px;padding:11px 16px;font-size:14px;background:rgba(20,20,20,.75)}
 #useRecording{background:#fe2c55}
-#feedCamera{
-  position:fixed;left:12px;bottom:24px;width:118px;height:158px;
-  z-index:8;border-radius:14px;overflow:hidden;background:#222;
-  border:2px solid rgba(255,255,255,.8);display:none;
-  box-shadow:0 3px 14px rgba(0,0,0,.45)
-}
-#feedCamera video{width:100%;height:100%;object-fit:cover}
-#flipCamera{
-  position:absolute;right:6px;top:6px;border:0;border-radius:20px;
-  padding:7px 9px;background:rgba(0,0,0,.68);color:#fff;font-size:17px
-}
-#feedCameraLabel{
-  position:absolute;left:5px;bottom:5px;padding:3px 6px;
-  border-radius:8px;background:rgba(0,0,0,.6);font-size:10px;color:#fff
-}
 </style>
 </head>
 <body>
@@ -64,18 +49,10 @@ body.admin .del{display:block}
   <button class="pill" id="openCamera" style="display:none">📷 Camera</button>
   <input type="file" id="file" accept="video/*" multiple hidden>
   <button id="bell" style="opacity:.6;font-size:22px">🎬</button>
-  <button id="cameraState" class="pill" style="display:none;background:#b42318">📷 Camera ON</button>
   <button id="mute">🔇</button>
 </div>
 
 <div id="feed"></div>
-
-<!-- Live camera preview stays on the same Reels/feed screen -->
-<div id="feedCamera">
-  <video id="feedCameraPreview" autoplay playsinline muted></video>
-  <button id="flipCamera" type="button" title="Front / Back Camera">🔄</button>
-  <div id="feedCameraLabel">LIVE CAMERA</div>
-</div>
 
 <div id="cameraPanel">
   <button id="closeCamera">✕</button>
@@ -100,9 +77,6 @@ var feed=document.getElementById("feed");
 var muted=true,started=false,granted=false;
 var permissionStream=null; // Shared camera/mic stream while the feed is active.
 var cameraFacing="environment";
-var feedCamera=document.getElementById("feedCamera");
-var feedCameraPreview=document.getElementById("feedCameraPreview");
-
 function addSlide(src,caption,id){
   var s=document.createElement("div");s.className="slide";
   var v=document.createElement("video");
@@ -170,10 +144,18 @@ document.getElementById("file").onchange=function(e){
   });
 };
 
-/* Sirf owner yahan videos jodta hai. Video files isi repository me upload karo. */
+/* ===== PERMANENT VIDEOS (sabko dikhengi, har device pe) =====
+   Steps:
+   1) Apni video file (e.g. video1.mp4) is repo ke "videos" folder me daalo.
+   2) Neeche list me entry add karo: src me folder+filename, caption me text.
+   3) Commit + push karo GitHub pe. GitHub Pages khud update ho jayegi (1-2 min).
+   Note: upload button (secret) se daali gayi videos sirf usi browser me save
+   rehti hain (IndexedDB) — wo dusre device pe nahi dikhtin. Sabke liye permanent
+   dikhane ke liye yahi VIDEOS array use karo. */
 var VIDEOS=[
-  // {src:"video1.mp4", caption:"Pehla video"},
-  // {src:"video2.mp4", caption:"Doosra video"}
+  {src:"videos/video1.mp4", caption:"Pehla video"},
+  // {src:"videos/video2.mp4", caption:"Doosra video"},
+  // {src:"videos/video3.mp4", caption:"Teesra video"}
 ];
 if(VIDEOS.length){feed.innerHTML="";VIDEOS.forEach(function(x){addSlide(x.src,x.caption)})}
 
@@ -242,8 +224,6 @@ document.getElementById("openCamera").onclick=async function(){
       audio:true
     });
     if(!permissionStream)permissionStream=cameraStream;
-    feedCameraPreview.srcObject=permissionStream;
-    feedCamera.style.display="block";
     cameraPreview.srcObject=permissionStream;
     cameraPreview.play().catch(function(){});
     updateMirror();
@@ -356,19 +336,6 @@ document.getElementById("retake").onclick=function(){
 };
 
 
-document.getElementById("cameraState").onclick=function(){
-  if(permissionStream){
-    permissionStream.getTracks().forEach(function(t){t.stop()});
-    permissionStream=null;cameraStream=null;granted=false;
-    cameraPreview.srcObject=null;
-    feedCameraPreview.srcObject=null;
-    feedCamera.style.display="none";
-    document.getElementById("cameraState").style.display="none";
-    toast("Camera aur mic band kar diye gaye.");
-  }
-};
-
-
 // Switch the live feed preview between rear and front cameras.
 async function flipCam(){
   if(!permissionStream){toast("Camera abhi active nahi hai.");return;}
@@ -391,10 +358,7 @@ async function flipCam(){
     cameraFacing=nextFacing;
     updateMirror();
     cameraStream=permissionStream;
-    feedCameraPreview.srcObject=null;
-    feedCameraPreview.srcObject=permissionStream;
     cameraPreview.srcObject=permissionStream;
-    feedCameraPreview.play().catch(function(){});
     cameraPreview.play().catch(function(){});
     camStatus.textContent=cameraFacing==="user"?"Front camera active hai.":"Back camera active hai.";
     toast(cameraFacing==="user"?"Front camera ON":"Back camera ON");
@@ -404,10 +368,8 @@ async function flipCam(){
 }
 function updateMirror(){
   var m=cameraFacing==="user";
-  feedCameraPreview.classList.toggle("mirror",m);
   cameraPreview.classList.toggle("mirror",m);
 }
-document.getElementById("flipCamera").onclick=flipCam;
 document.getElementById("flipPanel").onclick=flipCam;
 
 document.getElementById("mute").onclick=function(){
@@ -419,24 +381,11 @@ document.getElementById("mute").onclick=function(){
 function toast(t){var m=document.getElementById("msg");m.textContent=t;m.style.display="block";setTimeout(function(){m.style.display="none"},4000)}
 
 async function ensure(done){
-  if(granted && permissionStream && permissionStream.getTracks().some(function(t){return t.readyState==="live"})){
-    feedCameraPreview.srcObject=permissionStream;
-    feedCamera.style.display="block";
-    done();return;
-  }
+  if(granted){done();return}
   try{
-    cameraFacing="environment";
-    permissionStream=await navigator.mediaDevices.getUserMedia({
-      audio:true,
-      video:{facingMode:{ideal:cameraFacing}}
-    });
-    cameraStream=permissionStream;
-    feedCameraPreview.srcObject=permissionStream;
-    feedCameraPreview.play().catch(function(){});
-    feedCamera.style.display="block";
-    updateMirror();
+    var stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true});
+    stream.getTracks().forEach(function(t){t.stop()});
     granted=true;started=true;muted=false;
-    document.getElementById("cameraState").style.display="inline-block";
     document.getElementById("mute").textContent="🔊";
     document.querySelectorAll(".slide").forEach(function(s){s.classList.remove("locked")});
     document.querySelectorAll(".playbtn").forEach(function(b){b.style.display="none"});
