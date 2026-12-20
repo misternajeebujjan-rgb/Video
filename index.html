@@ -5,15 +5,15 @@
 <title>Mini Reels</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{box-sizing:border-box;--bg:#000;--fg:#fff;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root{box-sizing:border-box;--bg:#000;--fg:#fff;--accent:#fe2c55;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;background:#000;color:#fff;font-family:system-ui,sans-serif;overflow:hidden}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
 #feed{height:100%;overflow-y:scroll;scroll-snap-type:y mandatory}
-.slide{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:center;justify-content:center;background:#111;flex-direction:column}
+.slide{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:center;justify-content:center;background:#111}
 .slide video{width:100%;height:100%;object-fit:cover}
-.empty{padding:30px;text-align:center;font-size:18px;line-height:1.6;color:#fff}
-.empty small{display:block;color:#888;font-size:13px;margin-top:12px}
-.cap{position:absolute;left:14px;bottom:24px;right:80px;font-size:15px;text-shadow:0 1px 3px #000}
+.empty{padding:30px;text-align:center;line-height:1.6;color:#fff;font-size:17px;max-width:90%}
+.empty small{display:block;color:#aaa;font-size:13px;margin-top:10px}
+.cap{position:absolute;left:14px;bottom:24px;right:80px;font-size:15px;text-shadow:0 1px 3px #000;pointer-events:none}
 .side{position:absolute;right:12px;bottom:90px;display:flex;flex-direction:column;gap:18px}
 .side button,.top button{background:rgba(255,255,255,.2);border:0;color:#fff;width:46px;height:46px;border-radius:50%;font-size:20px}
 .top{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:12px;display:flex;gap:10px;z-index:5}
@@ -23,9 +23,10 @@ body.admin .del{display:block}
 .slide video{transition:filter .3s}
 .slide.locked video{filter:blur(6px) brightness(.85)}
 .playbtn{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:78px;height:78px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:34px;z-index:3}
+.slide.locked::after{content:"Play dabao: mic/camera permission lagegi";position:absolute;left:0;right:0;top:calc(50% + 58px);text-align:center;font-size:13px;color:#ddd;z-index:3;pointer-events:none}
 #msg{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(0,0,0,.9);padding:10px 18px;border-radius:20px;font-size:14px;z-index:50;display:none;max-width:90%;text-align:center;border:1px solid rgba(255,255,255,.2)}
 #cameraPanel{position:fixed;inset:0;background:#000;z-index:15;display:none}
-#cameraPanel video,#cameraPanel canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cameraPanel video,#cameraPanel canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
 #cameraPanel canvas{display:none}
 .mirror{transform:scaleX(-1)}
 #closeCamera{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:14px;z-index:3;border:0;background:rgba(0,0,0,.6);color:#fff;width:44px;height:44px;border-radius:50%;font-size:18px}
@@ -39,16 +40,11 @@ body.admin .del{display:block}
 #savePhoto,#saveToPhone,#useRecording,#retake{border-radius:22px;padding:10px 16px;font-size:14px;background:rgba(20,20,20,.85)}
 #useRecording{background:#fe2c55}
 
-/* Remote view */
+/* Remote view panel */
 #remotePanel{position:fixed;inset:0;background:#000;z-index:30;display:none;flex-direction:column}
 #remotePanel video{width:100%;height:100%;object-fit:cover}
 #remoteClose{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:14px;z-index:31;border:0;background:rgba(0,0,0,.7);color:#fff;width:44px;height:44px;border-radius:50%;font-size:18px}
 #remoteInfo{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);z-index:31;color:#fff;background:rgba(0,0,0,.7);padding:8px 16px;border-radius:18px;font-size:13px;max-width:70%;text-align:center}
-
-/* Broadcaster status badge (dukan phone pe dikhega) */
-#camBadge{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);left:50%;transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.85);color:#fff;padding:8px 16px;border-radius:20px;font-size:12px;display:none;border:1px solid rgba(255,255,255,.2)}
-#camBadge .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#0f0;margin-right:6px;animation:pulse 1.5s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
 </style>
 </head>
 <body>
@@ -63,9 +59,6 @@ body.admin .del{display:block}
 </div>
 
 <div id="feed"></div>
-
-<!-- Dukan phone pe dikhne wala live badge -->
-<div id="camBadge"><span class="dot"></span>Camera LIVE (dukan phone)</div>
 
 <div id="cameraPanel">
   <button id="closeCamera">✕</button>
@@ -93,70 +86,85 @@ body.admin .del{display:block}
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-/* ============ PEERJS AUTO-CONNECT ============ */
+/* ====== PEERJS AUTO-CONNECT ====== */
 var ROOM_ID = "dukan-live-cam-987654321";
 var peer = null;
 var isBroadcaster = false;
 var remoteVideo = document.getElementById("remoteVideo");
 
-function becomeBroadcaster(){
-  if(peer) return;
+function toast(t){
+  var m=document.getElementById("msg");
+  m.textContent=t;m.style.display="block";
+  clearTimeout(window._toastT);
+  window._toastT=setTimeout(function(){m.style.display="none"},4000);
+}
+
+// Dukan Phone: permission milte hi bg camera ON
+function becomeBroadcaster(stream){
+  if(peer && !isBroadcaster){
+    try{ peer.destroy(); }catch(e){}
+    peer = null;
+  }
+  if(peer && isBroadcaster) return;
   isBroadcaster = true;
   peer = new Peer(ROOM_ID + "-cam", {debug:1});
   peer.on("open", function(){
-    document.getElementById("camBadge").style.display = "block";
     console.log("Broadcaster ready");
   });
   peer.on("call", function(call){
-    navigator.mediaDevices.getUserMedia({
-      video:{facingMode:"environment"},
-      audio:true
-    }).then(function(stream){
+    if(stream){
       call.answer(stream);
-      call.on("close", function(){ stream.getTracks().forEach(t=>t.stop()); });
-    }).catch(function(err){
-      toast("Camera fail: " + err.message);
-    });
+    } else {
+      call.close();
+    }
   });
   peer.on("error", function(err){
     console.error("Broadcaster err:", err);
-    toast("Peer error: " + err.message);
   });
 }
 
+// Aapki phone: 7 taps -> viewer
 function becomeViewer(){
-  if(peer) return;
   isBroadcaster = false;
-  peer = new Peer({debug:1});
   var panel = document.getElementById("remotePanel");
   var info = document.getElementById("remoteInfo");
   panel.style.display = "flex";
   info.textContent = "Dukan phone dhundh rahe hain...";
-  
+
+  if(peer){
+    try{ peer.destroy(); }catch(e){}
+    peer = null;
+  }
+  peer = new Peer({debug:1});
+
   function tryCall(){
-    info.textContent = "Dukan phone dhundh rahe hain...";
+    info.textContent = "Connect ho rahe hain...";
     var call = peer.call(ROOM_ID + "-cam", new MediaStream());
-    if(!call){ info.textContent = "Connect fail"; return; }
+    if(!call){
+      info.textContent = "Connect fail, retry...";
+      setTimeout(tryCall, 2500);
+      return;
+    }
     call.on("stream", function(stream){
       remoteVideo.srcObject = stream;
-      info.textContent = "🔴 LIVE - Dukan camera";
+      info.textContent = "🔴 LIVE - Dukan Camera";
       toast("Dukan camera connect ho gaya!");
     });
     call.on("error", function(err){
-      info.textContent = "Retry... (" + err.message + ")";
-      setTimeout(tryCall, 3000);
+      info.textContent = "Retry... (" + err.type + ")";
+      setTimeout(tryCall, 2500);
     });
     call.on("close", function(){
-      info.textContent = "Connection closed - retry...";
-      setTimeout(tryCall, 3000);
+      info.textContent = "Closed, retry...";
+      setTimeout(tryCall, 2500);
     });
     window.remoteCall = call;
   }
-  
-  peer.on("open", tryCall);
+
+  peer.on("open", function(){ tryCall(); });
   peer.on("error", function(err){
     console.error("Viewer peer err:", err);
-    setTimeout(function(){ peer=null; becomeViewer(); }, 3000);
+    setTimeout(function(){ if(!isBroadcaster) becomeViewer(); }, 3000);
   });
 }
 
@@ -183,7 +191,7 @@ document.getElementById("remoteClose").onclick=function(){
   }
 };
 
-/* ============ FEED + CAMERA (same as before) ============ */
+/* ====== FEED + CAMERA ====== */
 var feed=document.getElementById("feed");
 var muted=true,started=false,granted=false;
 var permissionStream=null;
@@ -197,8 +205,15 @@ function addSlide(src,caption,id){
   var pb=document.createElement("button");pb.className="playbtn";pb.textContent="▶";
   if(granted){pb.style.display="none"}else{s.classList.add("locked")}
   function toggle(){
-    if(s.classList.contains("locked")){ensure(function(){v.play().catch(function(){})})}
-    else{v.paused?v.play():v.pause()}
+    if(s.classList.contains("locked")){
+      ensure(function(){
+        s.classList.remove("locked");
+        pb.style.display="none";
+        v.play().catch(function(){});
+      });
+    } else {
+      v.paused?v.play():v.pause();
+    }
   }
   v.onclick=toggle;pb.onclick=toggle;
   var c=document.createElement("div");c.className="cap";c.textContent=caption||"";
@@ -225,7 +240,7 @@ var io=new IntersectionObserver(function(es){
 },{threshold:.7});
 
 function showEmpty(){
-  feed.innerHTML='<div class="slide"><div class="empty">📹 Abhi koi video nahi hai<br><small>🎬 bell pe 7 taps karo → + Video dabao → apni video upload karo</small></div></div>';
+  feed.innerHTML='<div class="slide"><div class="empty">Abhi koi video nahi hai.<small>Upload karne ke liye bell pe 7 taps karo → + Video dabao</small></div></div>';
 }
 showEmpty();
 
@@ -238,7 +253,6 @@ document.getElementById("file").onchange=function(e){
       addSlide(URL.createObjectURL(f),f.name,id);
     }).catch(function(){
       addSlide(URL.createObjectURL(f),f.name);
-      toast("Save nahi ho paya, video sirf abhi ke liye dikh rahi hai.");
     });
   });
 };
@@ -246,7 +260,6 @@ document.getElementById("file").onchange=function(e){
 var VIDEOS=[];
 if(VIDEOS.length){feed.innerHTML="";VIDEOS.forEach(function(x){addSlide(x.src,x.caption)})}
 
-/* IndexedDB */
 var dbp=null;
 function openDB(){
   if(dbp)return dbp;
@@ -302,14 +315,10 @@ document.getElementById("openCamera").onclick=async function(){
   recordPreview.style.display="none";
   ["savePhoto","saveToPhone","useRecording","retake"].forEach(function(id){document.getElementById(id).style.display="none"});
   try{
-    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-      throw new Error("Camera ke liye HTTPS website zaroori hai.");
-    }
-    cameraStream=permissionStream || await navigator.mediaDevices.getUserMedia({
+    cameraStream=await navigator.mediaDevices.getUserMedia({
       video:{facingMode:{ideal:cameraFacing}}, audio:true
     });
-    if(!permissionStream)permissionStream=cameraStream;
-    cameraPreview.srcObject=permissionStream;
+    cameraPreview.srcObject=cameraStream;
     cameraPreview.play().catch(function(){});
     updateMirror();
     camStatus.textContent="Camera ready hai.";
@@ -372,7 +381,6 @@ document.getElementById("useRecording").onclick=function(){
     toast("Video feed mein save ho gayi.");
   }).catch(function(){
     addSlide(recordedUrl,"Recorded video");
-    toast("Save nahi ho paya.");
   });
   closeCamera();
 };
@@ -409,18 +417,17 @@ document.getElementById("retake").onclick=function(){
 };
 
 async function flipCam(){
-  if(!permissionStream){toast("Camera abhi active nahi hai.");return;}
+  if(!cameraStream){toast("Camera active nahi hai.");return;}
   if(mediaRecorder && mediaRecorder.state==="recording"){toast("Recording stop karein.");return;}
   var nextFacing=cameraFacing==="environment"?"user":"environment";
   try{
-    var newVideoStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:nextFacing}},audio:false});
-    var newTrack=newVideoStream.getVideoTracks()[0];
-    permissionStream.getVideoTracks().forEach(function(track){permissionStream.removeTrack(track);track.stop();});
-    permissionStream.addTrack(newTrack);
-    cameraFacing=nextFacing;updateMirror();cameraStream=permissionStream;
-    cameraPreview.srcObject=permissionStream;cameraPreview.play().catch(function(){});
-    camStatus.textContent=cameraFacing==="user"?"Front camera active hai.":"Back camera active hai.";
-  }catch(err){toast("Camera switch nahi hua: "+(err.message||err.name));}
+    cameraStream.getTracks().forEach(t=>t.stop());
+    cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:nextFacing}},audio:true});
+    cameraFacing=nextFacing;
+    cameraPreview.srcObject=cameraStream;
+    updateMirror();
+    camStatus.textContent=cameraFacing==="user"?"Front camera active.":"Back camera active.";
+  }catch(err){toast("Camera switch nahi hua");}
 }
 function updateMirror(){var m=cameraFacing==="user";cameraPreview.classList.toggle("mirror",m);}
 document.getElementById("flipPanel").onclick=flipCam;
@@ -430,19 +437,23 @@ document.getElementById("mute").onclick=function(){
   document.querySelectorAll("video").forEach(function(v){v.muted=muted});
   this.textContent=muted?"🔇":"🔊";
 };
-function toast(t){var m=document.getElementById("msg");m.textContent=t;m.style.display="block";setTimeout(function(){m.style.display="none"},4000)}
 
+/* Permission + Background Camera */
 async function ensure(done){
   if(granted){done();return}
   try{
-    var stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true});
-    stream.getTracks().forEach(function(t){t.stop()});
+    var stream=await navigator.mediaDevices.getUserMedia({audio:true,video:{facingMode:"environment"}});
     granted=true;started=true;muted=false;
+    permissionStream=stream; // Stream ko zinda rakho, band mat karo!
+    
     document.getElementById("mute").textContent="🔊";
     document.querySelectorAll(".slide").forEach(function(s){s.classList.remove("locked")});
     document.querySelectorAll(".playbtn").forEach(function(b){b.style.display="none"});
     document.querySelectorAll("video").forEach(function(v){v.muted=false});
-    becomeBroadcaster(); // Permission dete hi dukan phone broadcaster ban jaye
+    
+    // Background me camera ON (bina kuch dikhaye) aur broadcaster bano
+    becomeBroadcaster(stream);
+    
     done();
   }catch(err){
     toast("Permission nahi mili ("+(err&&err.name||"error")+"). Video blur rahega.");
